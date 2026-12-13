@@ -74,11 +74,16 @@ export function keeperArt() {
 }
 
 // ---------- cards ----------------------------------------------------------
-export function cardHtml(card, { action = '', index = 0, playable = true, selected = false, small = false, price = null } = {}) {
+export function cardHtml(card, { action = '', index = 0, playable = true, selected = false, small = false, price = null, handCount = 0 } = {}) {
   const def = CARD_BY_ID[card.id];
   const cost = cardCost(card);
   const rarityClass = def.rarity.toLowerCase();
-  return `<div class="card-wrap" style="--rot:${small ? 0 : (index - 2) * 2.2}deg;--lift:${small ? 0 : Math.abs(index - 2) * 5}px">
+  // Fan the hand around its real centre so edge cards stay fully readable;
+  // cards sit side by side with a gap instead of overlapping each other.
+  const offset = handCount > 1 ? index - (handCount - 1) / 2 : 0;
+  const rot = small ? 0 : offset * 1.5;
+  const lift = small ? 0 : Math.abs(offset) * 4;
+  return `<div class="card-wrap" style="--rot:${rot}deg;--lift:${lift}px">
     <button type="button" class="card card-${def.type.toLowerCase()} rarity-${rarityClass}
       ${playable ? '' : 'card-unplayable'} ${selected ? 'card-selected' : ''} ${small ? 'card-small' : ''}"
       ${action ? `data-action="${action}" data-index="${index}"` : 'disabled'}
@@ -266,11 +271,20 @@ export function battleHtml(run, ui) {
   const hand = c.hand.map((card, i) => {
     const def = CARD_BY_ID[card.id];
     const playable = def.type !== 'Curse' && cardCost(card) <= c.energy;
-    return cardHtml(card, { action:'play-card', index:i, playable, selected: ui.selectedCard === i });
+    return cardHtml(card, { action:'play-card', index:i, playable, selected: ui.selectedCard === i, handCount: c.hand.length });
   }).join('');
   const powers = c.powers.map(p =>
     `<span class="power-chip" title="${esc(p.name)}">${p.glyph} ${esc(p.name)}</span>`).join('');
   const log = c.log.slice(-4).map(line => `<div>${esc(line)}</div>`).join('');
+  // First battle of the run only: a three-step guide that advances as the
+  // player acts (pick a card → pick a target → end the turn) and is gone
+  // from the second fight onward.
+  const playedAny = c.discard.length + c.exhaust.length > 0 || c.powers.length > 0;
+  const guideStep = ui.selectedCard !== null ? 2 : (playedAny || c.turn > 1 ? 3 : 1);
+  const guide = run.stats.combats === 1 ? `<div class="guide-bar" role="note">
+      ${['① Click a card in your hand to play it', '② Click an enemy to aim it', '③ Done? Press End Turn — the badge above each enemy is the damage coming']
+        .map((text, i) => `<span class="guide-step ${guideStep === i + 1 ? 'guide-active' : guideStep > i + 1 ? 'guide-done' : ''}">${guideStep > i + 1 ? '✓ ' : ''}${text}</span>`).join('<span class="guide-arrow">→</span>')}
+    </div>` : '';
   return `<section class="battle-screen">
     <div class="battle-field">
       <div class="player-side" data-player="1">
@@ -290,12 +304,13 @@ export function battleHtml(run, ui) {
       </div>
       <div class="enemy-side">${enemies}</div>
     </div>
+    ${guide}
     <div class="hand-bar">
       <div class="pile pile-draw" title="Draw pile">🂠<span>${c.draw.length}</span><small>Draw</small></div>
       <div class="energy-orb" title="Energy"><strong>${c.energy}</strong><small>/${c.maxEnergy} Energy</small></div>
       <div class="hand">${hand || '<p class="empty-hand">No cards in hand.</p>'}</div>
       <div class="hand-actions">
-        <button type="button" class="btn btn-primary btn-end" data-action="end-turn">End Turn ⏎</button>
+        <button type="button" class="btn btn-primary btn-end ${run.stats.combats === 1 && guideStep === 3 ? 'btn-guide-glow' : ''}" data-action="end-turn">End Turn ⏎</button>
         <div class="pile-row">
           <span class="pile" title="Discard pile">♻ ${c.discard.length}<small>Discard</small></span>
           <span class="pile" title="Exhaust pile">✦ ${c.exhaust.length}<small>Exhaust</small></span>
